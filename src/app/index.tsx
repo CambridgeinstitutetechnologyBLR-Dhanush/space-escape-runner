@@ -2,35 +2,32 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { Dimensions, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
-// Extract precise display values for crisp, edge-to-edge bounding
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-// Game Engine Tuning & Geometry Constants
-const SHIP_WIDTH = 60;
-const SHIP_HEIGHT = 45;
-const ASTEROID_SIZE = 50;
-const STEP_SIZE = 35; 
+// Tuned gameplay dimensions for the framed arena
+const ARENA_WIDTH = SCREEN_WIDTH - 36;
+const ARENA_HEIGHT = SCREEN_HEIGHT * 0.44;
+const SHIP_WIDTH = 44;
+const SHIP_HEIGHT = 56;
+const ASTEROID_SIZE = 48;
+const STEP_SIZE = 38;
 const FALL_SPEED = 14;
 
-// Unique Local Hard-Drive Storage Key 
-const HIGH_SCORE_KEY = '@space_escape_runner_v1_highscore';
+const HIGH_SCORE_KEY = '@space_escape_runner_v4_highscore';
 
 export default function App() {
-  // Application State Matrices
   const [isPlaying, setIsPlaying] = useState(false);
   const [gameOver, setGameOver] = useState(false);
   const [score, setScore] = useState(0);
   const [highScore, setHighScore] = useState(0);
 
-  // Spaceship Position Matrix (X axis moves, Y axis remains anchored above controls)
-  const [shipX, setShipX] = useState(SCREEN_WIDTH / 2 - SHIP_WIDTH / 2);
-  const shipY = SCREEN_HEIGHT - 170;
+  // Position ship horizontally constrained within the arena width
+  const [shipX, setShipX] = useState(ARENA_WIDTH / 2 - SHIP_WIDTH / 2);
+  const shipY = ARENA_HEIGHT - SHIP_HEIGHT - 16;
 
-  // Falling Hazard Coordinates
   const [asteroidX, setAsteroidX] = useState(0);
   const [asteroidY, setAsteroidY] = useState(-ASTEROID_SIZE);
 
-  // --- 1. LIFE CYCLE LOGIC: MOUNTING & BOOTING ---
   useEffect(() => {
     loadSavedHighScore();
   }, []);
@@ -38,15 +35,10 @@ export default function App() {
   const loadSavedHighScore = async () => {
     try {
       const savedValue = await AsyncStorage.getItem(HIGH_SCORE_KEY);
-      if (savedValue !== null) {
-        setHighScore(parseInt(savedValue, 10));
-      }
-    } catch (error) {
-      console.error('Failed to pull high score from storage:', error);
-    }
+      if (savedValue !== null) setHighScore(parseInt(savedValue, 10));
+    } catch (e) { console.error(e); }
   };
 
-  // --- 2. HIGH SCORE TRACKER ---
   useEffect(() => {
     if (score > highScore) {
       setHighScore(score);
@@ -54,71 +46,57 @@ export default function App() {
     }
   }, [score]);
 
-  const persistHighScore = async (currentTopScore) => {
-    try {
-      await AsyncStorage.setItem(HIGH_SCORE_KEY, currentTopScore.toString());
-    } catch (error) {
-      console.error('Failed to write high score to hardware:', error);
-    }
+  const persistHighScore = async (val) => {
+    try { await AsyncStorage.setItem(HIGH_SCORE_KEY, val.toString()); } catch (e) { console.error(e); }
   };
 
-  // --- 3. HARD RESTART & ENGAGEMENT ROUTINES ---
-  const handleGameInitialization = () => {
-    // Structural Reset: Return memory cells cleanly to default parameters
+  const handleStartMission = () => {
     setScore(0);
     setGameOver(false);
-    setShipX(SCREEN_WIDTH / 2 - SHIP_WIDTH / 2);
-    
-    // Seed and spawn the first hazard trajectory immediately above bounds
-    const startingX = Math.random() * (SCREEN_WIDTH - ASTEROID_SIZE);
-    setAsteroidX(startingX);
+    setShipX(ARENA_WIDTH / 2 - SHIP_WIDTH / 2);
+    setAsteroidX(Math.random() * (ARENA_WIDTH - ASTEROID_SIZE));
     setAsteroidY(-ASTEROID_SIZE);
-
-    // Ignite the clock engine
     setIsPlaying(true);
   };
 
-  // --- 4. FLIGHT MANUAL CONTROLS ---
-  const commandLeftThrust = () => {
-    setShipX((currentX) => Math.max(10, currentX - STEP_SIZE));
+  const handleAbortMission = () => {
+    setIsPlaying(false);
+    setGameOver(false);
+    setScore(0);
+    setAsteroidY(-ASTEROID_SIZE);
   };
 
-  const commandRightThrust = () => {
-    const maximumRightBoundary = SCREEN_WIDTH - SHIP_WIDTH - 10;
-    setShipX((currentX) => Math.min(maximumRightBoundary, currentX + STEP_SIZE));
-  };
+  const moveLeft = () => setShipX((x) => Math.max(12, x - STEP_SIZE));
+  const moveRight = () => setShipX((x) => Math.min(ARENA_WIDTH - SHIP_WIDTH - 12, x + STEP_SIZE));
 
-  // --- 5. CORE TICK ENGINE (LOOP) ---
   useEffect(() => {
     if (!isPlaying) return;
 
     const engineTick = setInterval(() => {
       setAsteroidY((currentY) => {
-        const calculatedNextY = currentY + FALL_SPEED;
+        const nextY = currentY + FALL_SPEED;
 
-        // Collision Logic Matrix (AABB Framework)
-        const checkCollisionOverlap =
+        const isColliding =
           shipX < asteroidX + ASTEROID_SIZE &&
           shipX + SHIP_WIDTH > asteroidX &&
-          shipY < calculatedNextY + ASTEROID_SIZE &&
-          shipY + SHIP_HEIGHT > calculatedNextY;
+          shipY < nextY + ASTEROID_SIZE &&
+          shipY + SHIP_HEIGHT > nextY;
 
-        if (checkCollisionOverlap) {
+        if (isColliding) {
           setIsPlaying(false);
           setGameOver(true);
-          return currentY; // Freeze execution vectors immediately
+          return currentY;
         }
 
-        // Boundary Sweep: Hazard clear of field
-        if (calculatedNextY > SCREEN_HEIGHT) {
-          setScore((currentScore) => currentScore + 1);
-          setAsteroidX(Math.random() * (SCREEN_WIDTH - ASTEROID_SIZE));
-          return -ASTEROID_SIZE; // Re-index back to ceiling
+        if (nextY > ARENA_HEIGHT) {
+          setScore((s) => s + 1);
+          setAsteroidX(Math.random() * (ARENA_WIDTH - ASTEROID_SIZE));
+          return -ASTEROID_SIZE;
         }
 
-        return calculatedNextY;
+        return nextY;
       });
-    }, 30); // ~33Hz Frequency refresh map
+    }, 30);
 
     return () => clearInterval(engineTick);
   }, [isPlaying, shipX, asteroidX]);
@@ -126,71 +104,123 @@ export default function App() {
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
-      
-      {/* Header Space branding */}
+
+      {/* Ambient Background Glows */}
+      <View style={styles.ambientCyanGlow} />
+      <View style={styles.ambientPinkGlow} />
+
+      {/* Header Branding (Strictly Exact Names) */}
       <View style={styles.headerContainer}>
+        <Text style={styles.brandSub}>NEON ARCADE</Text>
         <Text style={styles.mainTitle}>SPACE ESCAPE</Text>
-        <Text style={styles.subTitle}>RUNNER ENGINE</Text>
+        <Text style={styles.runnerTitle}>RUNNER</Text>
       </View>
 
-      {/* Futuristic Telemetry Scoreboard HUD */}
-      <View style={styles.hudTelemetryContainer}>
-        <View style={styles.telemetryCard}>
-          <Text style={styles.telemetryLabel}>SCORE</Text>
-          <Text style={styles.telemetryValue}>{score}</Text>
+      {/* Score & Telemetry Dashboard Card */}
+      <View style={styles.dashboardCard}>
+        <View style={styles.telemetrySection}>
+          <Text style={styles.dashboardLabel}>SCORE</Text>
+          <Text style={styles.dashboardValue}>{score}</Text>
         </View>
-        <View style={[styles.telemetryCard, styles.goldTelemetryCard]}>
-          <Text style={[styles.telemetryLabel, styles.goldLabel]}>BEST RECORD</Text>
-          <Text style={[styles.telemetryValue, styles.goldValue]}>{highScore}</Text>
+        <View style={styles.dashboardDivider} />
+        <View style={styles.telemetrySection}>
+          <Text style={[styles.dashboardLabel, styles.goldLabel]}>🏆 HIGH SCORE</Text>
+          <Text style={[styles.dashboardValue, styles.goldValue]}>{highScore}</Text>
         </View>
       </View>
 
-      {/* Render Arena Layer */}
-      <View style={styles.gameArenaViewLayer}>
-        {/* Render Falling Asteroid */}
+      {/* Status Pill Badge (Strictly Exact Names) */}
+      <View style={[styles.statusBadge, gameOver && styles.statusBadgeFailure]}>
+        <Text style={[styles.statusText, gameOver && styles.statusTextFailure]}>
+          {isPlaying ? '● ESCAPING ASTEROIDS...' : gameOver ? '● SYSTEM FAILURE' : '● READY FOR LAUNCH'}
+        </Text>
+      </View>
+
+      {/* Enclosed Game Arena View Layer */}
+      <View style={styles.gameArenaBox}>
+        {/* Render Asteroid Inside Arena */}
         {(isPlaying || gameOver) && (
-          <View style={[styles.hazardAsteroidElement, { left: asteroidX, top: asteroidY }]}>
-            <View style={styles.asteroidCoreVisual} />
+          <View style={[styles.asteroidContainer, { left: asteroidX, top: asteroidY }]}>
+            <View style={styles.craterA} />
+            <View style={styles.craterB} />
           </View>
         )}
 
-        {/* Render Structural Vector Ship */}
+        {/* Render Spaceship Inside Arena */}
         <View style={[styles.spaceshipMasterContainer, { left: shipX, top: shipY }]}>
-          <View style={styles.thrusterWingLeft} />
-          <View style={styles.centralFuselageHull}>
-            <View style={styles.cockpitCanopyGlass} />
-            <View style={styles.engineCoreGlow} />
+          <View style={styles.wingLeft} />
+          <View style={styles.hullCore}>
+            <View style={styles.cockpitCanopy} />
           </View>
-          <View style={styles.thrusterWingRight} />
+          <View style={styles.wingRight} />
+          {isPlaying && <View style={styles.thrusterFlame} />}
         </View>
+
+        {/* Mission Failed Modal Card Overlay inside Arena (Strictly Exact Names) */}
+        {gameOver && (
+          <View style={styles.gameOverModalContainer}>
+            <View style={styles.gameOverCard}>
+              <View style={styles.alertIconBadge}>
+                <Text style={styles.alertIconGlyph}>!</Text>
+              </View>
+              <Text style={styles.gameOverTitle}>MISSION FAILED</Text>
+              <Text style={styles.gameOverSub}>VESSEL COLLIDED WITH AN ASTEROID</Text>
+
+              <View style={styles.finalScoreBox}>
+                <Text style={styles.finalScoreLabel}>FINAL SCORE</Text>
+                <Text style={styles.finalScoreValue}>{score}</Text>
+              </View>
+
+              <TouchableOpacity 
+                style={styles.modalRelaunchButton} 
+                onPress={handleStartMission}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.modalRelaunchText}>RE-LAUNCH MISSION</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
       </View>
 
-      {/* Overlay Game Over Command Module */}
-      {gameOver && (
-        <View style={styles.modalTerminationOverlayBox}>
-          <Text style={styles.terminationHeader}>SYSTEM CRASH</Text>
-          <Text style={styles.terminationMetric}>FLIGHT SCORE: {score}</Text>
-          <TouchableOpacity style={styles.actionRebootButton} onPress={handleGameInitialization}>
-            <Text style={styles.actionRebootText}>REBOOT FLIGHT</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Action Input Management Tray */}
-      {!isPlaying && !gameOver ? (
-        <TouchableOpacity style={styles.actionLaunchButton} onPress={handleGameInitialization}>
-          <Text style={styles.actionLaunchText}>LAUNCH MISSION</Text>
-        </TouchableOpacity>
-      ) : isPlaying ? (
+      {/* Flight Control Deck & Action Buttons */}
+      <View style={styles.bottomControlDeck}>
         <View style={styles.flightDeckInputControlTray}>
-          <TouchableOpacity style={styles.tactileControlAction} onPress={commandLeftThrust} activeOpacity={0.7}>
-            <Text style={styles.tactileControlGlyph}>◀ THRUST L</Text>
+          <TouchableOpacity 
+            style={[styles.tactileControlButton, !isPlaying && styles.disabledButton]} 
+            onPress={moveLeft} 
+            disabled={!isPlaying}
+            activeOpacity={0.6}
+          >
+            <Text style={styles.tactileControlGlyph}>← LEFT</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.tactileControlAction} onPress={commandRightThrust} activeOpacity={0.7}>
-            <Text style={styles.tactileControlGlyph}>THRUST R ▶</Text>
+          <TouchableOpacity 
+            style={[styles.tactileControlButton, !isPlaying && styles.disabledButton]} 
+            onPress={moveRight} 
+            disabled={!isPlaying}
+            activeOpacity={0.6}
+          >
+            <Text style={styles.tactileControlGlyph}>RIGHT →</Text>
           </TouchableOpacity>
         </View>
-      ) : null}
+
+        {!isPlaying && !gameOver ? (
+          <TouchableOpacity style={styles.actionCyanButton} onPress={handleStartMission} activeOpacity={0.8}>
+            <Text style={styles.actionCyanText}>START MISSION</Text>
+          </TouchableOpacity>
+        ) : isPlaying ? (
+          <TouchableOpacity style={styles.actionAbortButton} onPress={handleAbortMission} activeOpacity={0.8}>
+            <Text style={styles.actionAbortText}>ABORT MISSION</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.actionPinkButton} onPress={handleStartMission} activeOpacity={0.8}>
+            <Text style={styles.actionPinkText}>RE-LAUNCH MISSION</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Footer Watermark (Strictly Exact Names) */}
+      <Text style={styles.footerWatermark}>v1.4.0 · Made with Expo & React Native</Text>
     </View>
   );
 }
@@ -198,98 +228,148 @@ export default function App() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#060709', // Deep dark cosmic backdrop
+    backgroundColor: '#07060E',
     alignItems: 'center',
-    paddingTop: 60,
+    paddingTop: 45,
+  },
+  ambientCyanGlow: {
+    position: 'absolute',
+    width: 250,
+    height: 250,
+    borderRadius: 125,
+    backgroundColor: 'rgba(0, 240, 255, 0.04)',
+    left: -80,
+    top: 10,
+  },
+  ambientPinkGlow: {
+    position: 'absolute',
+    width: 250,
+    height: 250,
+    borderRadius: 125,
+    backgroundColor: 'rgba(255, 0, 85, 0.04)',
+    right: -80,
+    top: '40%',
   },
   headerContainer: {
     alignItems: 'center',
-    marginBottom: 20,
+    marginBottom: 12,
+  },
+  brandSub: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#8A8FAD',
+    letterSpacing: 4,
   },
   mainTitle: {
-    fontSize: 34,
+    fontSize: 28,
     fontWeight: '900',
-    color: '#66FCF1',
+    color: '#00F0FF',
+    letterSpacing: 3,
+  },
+  runnerTitle: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: '#FF0055',
     letterSpacing: 6,
-    textShadowColor: 'rgba(102, 252, 241, 0.4)',
-    textShadowOffset: { width: 0, height: 0 },
-    textShadowRadius: 10,
+    marginTop: -4,
   },
-  subTitle: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#45A29E',
-    letterSpacing: 4,
-    marginTop: -2,
-  },
-  hudTelemetryContainer: {
+  dashboardCard: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '90%',
-    zIndex: 10,
+    width: ARENA_WIDTH,
+    backgroundColor: '#11101D',
+    borderRadius: 16,
+    paddingVertical: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    alignItems: 'center',
   },
-  telemetryCard: {
+  telemetrySection: {
     flex: 1,
     alignItems: 'center',
-    backgroundColor: '#0F131A',
-    paddingVertical: 12,
-    marginHorizontal: 6,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#1F2833',
   },
-  goldTelemetryCard: {
-    borderColor: '#D4AF37', // Polished arcade gold border
-    backgroundColor: '#16140E',
+  dashboardDivider: {
+    width: 1,
+    height: '60%',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
   },
-  telemetryLabel: {
-    color: '#8B949E',
+  dashboardLabel: {
+    color: '#7A7D9A',
     fontSize: 10,
     fontWeight: '700',
-    letterSpacing: 2,
-    marginBottom: 2,
+    letterSpacing: 1.5,
+    marginBottom: 4,
   },
   goldLabel: {
-    color: '#BA9624',
+    color: '#E6B800',
   },
-  telemetryValue: {
+  dashboardValue: {
     color: '#FFFFFF',
     fontSize: 28,
     fontWeight: '800',
-    fontFamily: 'Platform',
   },
   goldValue: {
-    color: '#F1C40F',
+    color: '#FFD700',
   },
-  gameArenaViewLayer: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
-    zIndex: -1,
+  statusBadge: {
+    backgroundColor: '#11101D',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    marginTop: -14,
+    zIndex: 10,
   },
-  hazardAsteroidElement: {
+  statusBadgeFailure: {
+    backgroundColor: '#260A18',
+    borderColor: 'rgba(255, 0, 85, 0.3)',
+  },
+  statusText: {
+    color: '#A0A4C0',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  statusTextFailure: {
+    color: '#FF0055',
+  },
+  gameArenaBox: {
+    width: ARENA_WIDTH,
+    height: ARENA_HEIGHT,
+    backgroundColor: '#0B0A14',
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.06)',
+    marginTop: 12,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  asteroidContainer: {
     position: 'absolute',
     width: ASTEROID_SIZE,
     height: ASTEROID_SIZE,
-    backgroundColor: '#2A1A1A',
+    backgroundColor: '#2A2836',
     borderRadius: ASTEROID_SIZE / 2,
-    borderWidth: 2,
-    borderColor: '#E74C3C',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#FF0000',
-    shadowOffset: { width: 0, height: 0 },
-    shadowRadius: 8,
-    shadowOpacity: 0.6,
+    borderWidth: 1.5,
+    borderColor: '#4E4B61',
   },
-  asteroidCoreVisual: {
-    width: '60%',
-    height: '60%',
-    backgroundColor: '#C0392B',
-    borderRadius: 8,
-    transform: [{ rotate: '45deg' }],
+  craterA: {
+    position: 'absolute',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#1B1A24',
+    top: 10,
+    left: 12,
+  },
+  craterB: {
+    position: 'absolute',
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: '#1B1A24',
+    bottom: 10,
+    right: 10,
   },
   spaceshipMasterContainer: {
     position: 'absolute',
@@ -299,133 +379,203 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
   },
-  thrusterWingLeft: {
-    width: 10,
-    height: 28,
-    backgroundColor: '#1F2833',
+  hullCore: {
+    width: 22,
+    height: 46,
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 10,
-    borderBottomLeftRadius: 4,
-    borderLeftWidth: 2,
-    borderColor: '#45A29E',
-  },
-  thrusterWingRight: {
-    width: 10,
-    height: 28,
-    backgroundColor: '#1F2833',
     borderTopRightRadius: 10,
-    borderBottomRightRadius: 4,
-    borderRightWidth: 2,
-    borderColor: '#45A29E',
-  },
-  centralFuselageHull: {
-    width: 32,
-    height: SHIP_HEIGHT,
-    backgroundColor: '#1F2833',
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    borderBottomLeftRadius: 6,
-    borderBottomRightRadius: 6,
-    borderWidth: 2,
-    borderColor: '#66FCF1',
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
     alignItems: 'center',
-    paddingTop: 6,
+    paddingTop: 10,
+    zIndex: 2,
   },
-  cockpitCanopyGlass: {
-    width: 14,
-    height: 16,
-    backgroundColor: '#0B0C10',
-    borderRadius: 5,
-    borderWidth: 1,
-    borderColor: '#45A29E',
-  },
-  engineCoreGlow: {
+  cockpitCanopy: {
     width: 8,
-    height: 4,
-    backgroundColor: '#66FCF1',
-    position: 'absolute',
-    bottom: 2,
-    borderRadius: 2,
+    height: 12,
+    backgroundColor: '#00F0FF',
+    borderRadius: 3,
   },
-  modalTerminationOverlayBox: {
+  wingLeft: {
+    width: 11,
+    height: 24,
+    backgroundColor: '#FF0055',
+    borderTopLeftRadius: 12,
+    borderBottomLeftRadius: 2,
+  },
+  wingRight: {
+    width: 11,
+    height: 24,
+    backgroundColor: '#FF0055',
+    borderTopRightRadius: 12,
+    borderBottomRightRadius: 2,
+  },
+  thrusterFlame: {
     position: 'absolute',
-    top: '35%',
-    backgroundColor: 'rgba(15, 19, 26, 0.96)',
-    paddingVertical: 30,
-    paddingHorizontal: 45,
-    borderRadius: 20,
-    borderWidth: 2,
-    borderColor: '#E74C3C',
+    bottom: -12,
+    left: SHIP_WIDTH / 2 - 5,
+    width: 10,
+    height: 12,
+    backgroundColor: '#FF6600',
+    borderBottomLeftRadius: 5,
+    borderBottomRightRadius: 5,
+  },
+  gameOverModalContainer: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(7, 6, 14, 0.85)',
+    justifyContent: 'center',
     alignItems: 'center',
-    width: '80%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowRadius: 20,
-    shadowOpacity: 0.5,
+    paddingHorizontal: 20,
+    zIndex: 20,
   },
-  terminationHeader: {
-    color: '#E74C3C',
-    fontSize: 28,
+  gameOverCard: {
+    width: '100%',
+    backgroundColor: '#120A18',
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#FF0055',
+    paddingVertical: 20,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+  },
+  alertIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 0, 85, 0.15)',
+    borderWidth: 1.5,
+    borderColor: '#FF0055',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  alertIconGlyph: {
+    color: '#FF0055',
+    fontSize: 20,
     fontWeight: '900',
-    letterSpacing: 4,
   },
-  terminationMetric: {
-    color: '#ECF0F1',
-    fontSize: 16,
-    fontWeight: '600',
-    marginVertical: 14,
-    letterSpacing: 1,
-  },
-  actionRebootButton: {
-    backgroundColor: '#E74C3C',
-    paddingHorizontal: 35,
-    paddingVertical: 14,
-    borderRadius: 25,
-    marginTop: 6,
-  },
-  actionRebootText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 1.5,
-  },
-  actionLaunchButton: {
-    position: 'absolute',
-    bottom: 65,
-    backgroundColor: '#66FCF1',
-    paddingHorizontal: 55,
-    paddingVertical: 18,
-    borderRadius: 35,
-    shadowColor: '#66FCF1',
-    shadowOffset: { width: 0, height: 0 },
-    shadowRadius: 15,
-    shadowOpacity: 0.4,
-  },
-  actionLaunchText: {
-    color: '#060709',
-    fontSize: 18,
+  gameOverTitle: {
+    color: '#FF0055',
+    fontSize: 20,
     fontWeight: '900',
     letterSpacing: 2,
   },
+  gameOverSub: {
+    color: '#8A8FAD',
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  finalScoreBox: {
+    width: '100%',
+    backgroundColor: '#1A1124',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.05)',
+  },
+  finalScoreLabel: {
+    color: '#8A8FAD',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+  },
+  finalScoreValue: {
+    color: '#00F0FF',
+    fontSize: 32,
+    fontWeight: '900',
+    marginTop: 2,
+  },
+  modalRelaunchButton: {
+    width: '100%',
+    backgroundColor: '#FF0055',
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  modalRelaunchText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  bottomControlDeck: {
+    width: ARENA_WIDTH,
+    marginTop: 16,
+  },
   flightDeckInputControlTray: {
     flexDirection: 'row',
-    position: 'absolute',
-    bottom: 45,
-    width: '90%',
     justifyContent: 'space-between',
+    marginBottom: 12,
   },
-  tactileControlAction: {
-    backgroundColor: '#0F131A',
-    paddingVertical: 20,
-    width: '47%',
+  tactileControlButton: {
+    backgroundColor: '#11101D',
+    paddingVertical: 16,
+    width: '48%',
     alignItems: 'center',
-    borderRadius: 18,
-    borderWidth: 2,
-    borderColor: '#1F2833',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+  },
+  disabledButton: {
+    opacity: 0.2,
   },
   tactileControlGlyph: {
-    color: '#66FCF1',
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: 1,
+    color: '#8A8FAD',
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+  },
+  actionCyanButton: {
+    width: '100%',
+    backgroundColor: '#00F0FF',
+    paddingVertical: 16,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  actionCyanText: {
+    color: '#07060E',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  actionPinkButton: {
+    width: '100%',
+    backgroundColor: '#FF0055',
+    paddingVertical: 16,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  actionPinkText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  actionAbortButton: {
+    width: '100%',
+    backgroundColor: '#11101D',
+    paddingVertical: 16,
+    borderRadius: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  actionAbortText: {
+    color: '#8A8FAD',
+    fontSize: 13,
+    fontWeight: '700',
+    letterSpacing: 1.5,
+  },
+  footerWatermark: {
+    color: '#4E4B61',
+    fontSize: 10,
+    fontWeight: '600',
+    marginTop: 16,
   },
 });
